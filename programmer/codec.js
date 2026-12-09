@@ -45,6 +45,7 @@
     b[10] = Math.min(policy.keyBeep || 0, 4);
     b[11] = Math.min(policy.bootChirp || 0, 3);
     b[12] = Math.min(policy.splashMode || 0, 3);
+    b[37] = Math.min(policy.roger || 0, 6);
     const ranges = (policy.ranges || []).slice(0, MAX_RANGES);
     b[13] = ranges.length;
     put16(b, 14, policy.fg == null ? 0xffff : policy.fg);
@@ -99,6 +100,7 @@
       bg: u16(b, 16),
       accent: u16(b, 18),
       splashText: splash,
+      roger: Math.min(b[37], 6),
       ranges,
     };
   }

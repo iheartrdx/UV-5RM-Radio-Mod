@@ -91,7 +91,7 @@ canvas { background: #000; border: 1px solid var(--line); }
           <option value="2">Heavy titles</option>
         </select>
       </label>
-      <label>Boot chirp id
+      <label>Boot chirp
         <select id="chirp">
           <option value="0">Saved melody</option>
           <option value="1">Short rising</option>
@@ -99,9 +99,24 @@ canvas { background: #000; border: 1px solid var(--line); }
           <option value="3">Silent</option>
         </select>
       </label>
+      <label>Roger beep
+        <select id="roger">
+          <option value="0">Keep the radio setting</option>
+          <option value="1">Off</option>
+          <option value="2">Roger</option>
+          <option value="3">MDC</option>
+          <option value="4">Coin</option>
+          <option value="5">Morse K</option>
+          <option value="6">Chirp</option>
+        </select>
+      </label>
       <label>Splash text <input id="splashText" maxlength="16"></label>
     </div>
-    <p style="color:var(--muted)">This firmware applies the key beep. Theme, font, and the chirp id are written into the radio and kept. The splash picture uses the existing logo area. Boot text line 1 and the boot melody stay in the radio's settings and are not overwritten here.</p>
+    <div id="previewCard" style="margin:10px 0; width:160px; height:128px; background:#000; color:#fff; border:1px solid var(--line); display:flex; flex-direction:column; justify-content:center; align-items:center; gap:8px">
+      <div id="previewAccent" style="height:4px; width:100%; background:#39d37a"></div>
+      <div id="previewText">WELCOME</div>
+    </div>
+    <p style="color:var(--muted)">The card is the boot-text preview. Amber, green, and blue themes are drawn on the radio. Compact uses the smaller menu font for channel names. Heavy draws the splash text twice, one pixel apart. Chirp 0 plays the melody already saved in the radio settings. The picture below is the boot logo, stored in external flash.</p>
     <div class="row">
       <label>Splash picture <input id="splashFile" type="file" accept="image/*"></label>
       <canvas id="preview" width="160" height="128"></canvas>
@@ -165,11 +180,33 @@ function policyFromForm() {
     font: Number($("font").value),
     keyBeep: Number($("beep").value),
     bootChirp: Number($("chirp").value),
-    splashMode: splashRgb ? 2 : 0,
+    splashMode: splashRgb ? ($("splashText").value ? 3 : 2) : ($("splashText").value ? 1 : 0),
     fg: 0xffff, bg: 0, accent: 0,
+    roger: Number($("roger").value),
     splashText: $("splashText").value,
     ranges,
   };
+}
+
+const THEME_CSS = {
+  0: ["#000", "#fff", "#39d37a"],
+  1: ["#000", "#fff", "#ffc107"],
+  2: ["#000", "#fff", "#00e000"],
+  3: ["#000", "#fff", "#3d5afe"],
+  4: ["#000", "#fff", "#39d37a"],
+};
+function paintPreview() {
+  const theme = THEME_CSS[$("theme").value] || THEME_CSS[0];
+  const card = $("previewCard");
+  card.style.background = theme[0];
+  card.style.color = theme[1];
+  $("previewAccent").style.background = theme[2];
+  const text = $("splashText").value || "WELCOME";
+  $("previewText").textContent = text;
+  const font = $("font").value;
+  $("previewText").style.font = font === "1" ? "10px ui-monospace, monospace" : "18px ui-monospace, monospace";
+  $("previewText").style.fontWeight = font === "2" ? "700" : "400";
+  $("previewText").style.letterSpacing = font === "2" ? "1px" : "0";
 }
 
 function applyPolicy(p) {
@@ -180,7 +217,9 @@ function applyPolicy(p) {
   $("beep").value = String(p.keyBeep || 0);
   $("chirp").value = String(p.bootChirp || 0);
   $("splashText").value = p.splashText || "";
+  $("roger").value = String(p.roger || 0);
   pinRequired = !!p.pinRequired;
+  paintPreview();
   ranges = p.ranges || [];
   render();
 }
@@ -372,7 +411,10 @@ $("splashFile").onchange = () => {
   img.src = URL.createObjectURL(file);
 };
 
+["theme", "font", "splashText"].forEach(id => $(id).addEventListener("input", paintPreview));
+$("theme").addEventListener("change", paintPreview);
 if (!("serial" in navigator)) log("This browser has no Web Serial. Use Chrome or Edge, including from the offline desktop launcher.");
+paintPreview();
 render();
 </script>
 </body>

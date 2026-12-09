@@ -38,6 +38,28 @@ class CodecTest(unittest.TestCase):
         self.assertEqual(back["pin"], 1234)
         self.assertEqual(back["ranges"][1]["mode"], 1)
         self.assertEqual(back["splash_text"], "TEST")
+        self.assertEqual(back["roger"], 0)
+
+    def test_style_bytes_match_the_radio(self):
+        p = sample()
+        p["theme"] = 2
+        p["font"] = 1
+        p["key_beep"] = 3
+        p["boot_chirp"] = 2
+        p["splash_mode"] = 1
+        p["roger"] = 4
+        p["splash_text"] = "CALL"
+        raw = codec.encode(p)
+        self.assertEqual(raw[8], 2)
+        self.assertEqual(raw[9], 1)
+        self.assertEqual(raw[10], 3)
+        self.assertEqual(raw[11], 2)
+        self.assertEqual(raw[12], 1)
+        self.assertEqual(raw[37], 4)
+        self.assertEqual(raw[20:24], b"CALL")
+        back = codec.decode(raw)
+        self.assertEqual(back["roger"], 4)
+        self.assertEqual(back["theme"], 2)
 
     def test_range_below_440_is_listen_only(self):
         p = sample()

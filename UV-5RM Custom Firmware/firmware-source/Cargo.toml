@@ -12,7 +12,7 @@ test = false
 bench = false
 
 [features]
-default = ["user_policy", "cal_restore"]
+default = ["user_policy", "user_style", "cal_restore"]
 # Programmable ranges, per-channel RX/TX mode, and the TX-path gate.
 user_policy = []
 # Boot splash text, colour theme, font size, and beep choice. Needs the policy block.
@@ -33,8 +33,9 @@ uv5rm-policy = { path = "policy" }
 opt-level = "z"
 lto = true
 codegen-units = 1
-debug = true
+debug = false
 panic = "abort"
+strip = false
 
 [profile.dev]
 opt-level = "z"

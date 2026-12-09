@@ -360,8 +360,7 @@ fn main() -> ! {
     let (splash_mode, boot_chirp) = {
         #[cfg(feature = "user_style")]
         {
-            let look = app.radio_mut().look();
-            (look.splash_mode, look.boot_chirp)
+            (ui::style::splash_mode(), ui::style::boot_chirp())
         }
         #[cfg(not(feature = "user_style"))]
         {
@@ -373,13 +372,7 @@ fn main() -> ! {
     if show_boot {
         #[cfg(feature = "user_style")]
         if splash_mode == 1 {
-            ui::boot::draw_message(
-                display.as_draw_target(),
-                app.settings(),
-                app.battery_voltage_cv(),
-                app.battery_bars(),
-                chip_id,
-            );
+            ui::boot::draw_user_splash(display.as_draw_target(), app.settings());
         }
         #[cfg(feature = "user_style")]
         let drew_text = splash_mode == 1;
@@ -396,33 +389,20 @@ fn main() -> ! {
 
     if show_boot {
         #[cfg(feature = "user_style")]
-        let preset = match boot_chirp {
-            1 => {
-                let mut t = [(0u8, 0u8); 48];
-                t[0] = (25, 3);
-                t[1] = (32, 3);
-                t[2] = (37, 6);
-                Some(t)
-            }
-            2 => {
-                let mut t = [(0u8, 0u8); 48];
-                t[0] = (20, 6);
-                t[1] = (13, 8);
-                Some(t)
-            }
+        let preset: Option<&[(u8, u8)]> = match boot_chirp {
+            1 => Some(&[(25, 3), (32, 3), (37, 6)]),
+            2 => Some(&[(20, 6), (13, 8)]),
             3 => None,
             _ => None,
         };
         #[cfg(not(feature = "user_style"))]
-        let preset: Option<[(u8, u8); 48]> = None;
-        let tune = if let Some(preset) = preset {
-            Some(preset)
+        let preset: Option<&[(u8, u8)]> = None;
+        if let Some(preset) = preset {
+            app.radio_mut().play_boot_tune(&mut cp.SYST, preset, |_| {
+                board::read_power_key(&dp.gpiob)
+            });
         } else if boot_chirp != 3 && app.settings().boot_sound_enabled {
-            Some(app.settings().boot_tune)
-        } else {
-            None
-        };
-        if let Some(tune) = tune {
+            let tune = app.settings().boot_tune;
             app.radio_mut().play_boot_tune(&mut cp.SYST, &tune, |_| {
                 board::read_power_key(&dp.gpiob)
             });

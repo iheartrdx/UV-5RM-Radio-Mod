@@ -44,6 +44,7 @@ def encode(policy: dict) -> bytes:
     buf[10] = min(int(policy.get("key_beep") or 0), 4)
     buf[11] = min(int(policy.get("boot_chirp") or 0), 3)
     buf[12] = min(int(policy.get("splash_mode") or 0), 3)
+    buf[37] = min(int(policy.get("roger") or 0), 6)
     ranges = list(policy.get("ranges") or [])[:MAX_RANGES]
     buf[13] = len(ranges)
     struct.pack_into("<HHH", buf, 14, int(policy.get("fg") if policy.get("fg") is not None else 0xFFFF), int(policy.get("bg") or 0), int(policy.get("accent") or 0))
@@ -86,6 +87,7 @@ def decode(blob: bytes):
         "bg": bg,
         "accent": accent,
         "splash_text": splash,
+        "roger": min(blob[37], 6),
         "ranges": ranges,
     }
 

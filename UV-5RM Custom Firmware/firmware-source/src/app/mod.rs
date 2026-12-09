@@ -220,7 +220,7 @@ impl<'a> App<'a> {
             radio.set_tx_table(table);
             radio.set_key_beep(beep);
             #[cfg(feature = "user_style")]
-            radio.set_look(uv5rm_policy::Look::from_record(&record));
+            crate::ui::style::install_record(&record);
         }
 
         let mut sides = [
@@ -409,16 +409,20 @@ impl<'a> App<'a> {
         self.radio.set_rptrl(s.rptrl);
         self.radio.set_beeps_enabled(s.beeps_switch);
         self.radio.set_mic_gain_setting(s.boot_text_line2[10]);
-        self.radio.set_roger_tone(RogerTone::from_u8(s.roger_tone));
+        let roger = {
+            #[cfg(feature = "user_style")]
+            {
+                crate::ui::style::roger_override().unwrap_or(s.roger_tone)
+            }
+            #[cfg(not(feature = "user_style"))]
+            {
+                s.roger_tone
+            }
+        };
+        self.radio.set_roger_tone(RogerTone::from_u8(roger));
         self.radio.set_rit_offset(s.rit_offset as i32 * 10);
         self.radio
             .set_tx_allowed(BandLock::from_u8(s.band_lock).tx_ranges());
-        #[cfg(feature = "user_style")]
-        {
-            let look = self.radio.look();
-            self.radio.set_key_beep(look.key_beep);
-            crate::ui::style::install(&look);
-        }
         self.set_dual_standby(syst, s.dual_standby);
         self.set_channel_display_mode(channel_display_mode_from_u8(
             s.channel_display_mode,

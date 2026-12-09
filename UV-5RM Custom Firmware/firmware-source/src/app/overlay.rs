@@ -9,7 +9,7 @@ use embedded_graphics::mono_font::ascii::{FONT_5X8, FONT_6X10, FONT_9X18};
 use embedded_graphics::mono_font::{MonoFont, MonoTextStyleBuilder};
 use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{Circle, Line, PrimitiveStyle, Rectangle};
+use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 
 use super::convert::{
@@ -519,6 +519,18 @@ extern "C" fn api_blit(x: i16, y: i16, w: u16, h: u16, px: *const u16) {
     .ok();
 }
 
+fn plot(lcd: &mut St7735<'_>, x: i32, y: i32, color: Rgb565) {
+    if x < 0 || y < 0 || x >= WIDTH as i32 || y >= HEIGHT as i32 {
+        return;
+    }
+    Rectangle::new(Point::new(x, y), Size::new(1, 1))
+        .into_styled(PrimitiveStyle::with_fill(color))
+        .draw(lcd)
+        .ok();
+}
+
+/// Thin line. The geometry crate's stroke rasteriser was several hundred
+/// bytes, and the installed apps only need a 1px stroke.
 #[inline(never)]
 extern "C" fn api_draw_line(x0: i16, y0: i16, x1: i16, y1: i16, rgb565: u16) {
     let lcd_ptr = ctx().lcd;
@@ -527,13 +539,28 @@ extern "C" fn api_draw_line(x0: i16, y0: i16, x1: i16, y1: i16, rgb565: u16) {
     }
     let lcd = unsafe { &mut *lcd_ptr };
     let color = Rgb565::from(RawU16::new(rgb565));
-    Line::new(
-        Point::new(x0 as i32, y0 as i32),
-        Point::new(x1 as i32, y1 as i32),
-    )
-    .into_styled(PrimitiveStyle::with_stroke(color, 1))
-    .draw(lcd)
-    .ok();
+    let (mut x0, mut y0) = (x0 as i32, y0 as i32);
+    let (x1, y1) = (x1 as i32, y1 as i32);
+    let dx = (x1 - x0).abs();
+    let sx = if x0 < x1 { 1 } else { -1 };
+    let dy = -(y1 - y0).abs();
+    let sy = if y0 < y1 { 1 } else { -1 };
+    let mut err = dx + dy;
+    loop {
+        plot(lcd, x0, y0, color);
+        if x0 == x1 && y0 == y1 {
+            break;
+        }
+        let e2 = err * 2;
+        if e2 >= dy {
+            err += dy;
+            x0 += sx;
+        }
+        if e2 <= dx {
+            err += dx;
+            y0 += sy;
+        }
+    }
 }
 
 #[inline(never)]
@@ -545,22 +572,54 @@ extern "C" fn api_draw_circle(
     filled: bool,
 ) {
     let lcd_ptr = ctx().lcd;
-    if lcd_ptr.is_null() {
+    if lcd_ptr.is_null() || r == 0 {
         return;
     }
     let lcd = unsafe { &mut *lcd_ptr };
     let color = Rgb565::from(RawU16::new(rgb565));
-    let style = if filled {
-        PrimitiveStyle::with_fill(color)
-    } else {
-        PrimitiveStyle::with_stroke(color, 1)
-    };
+    let (cx, cy) = (x as i32, y as i32);
+    let mut px = r as i32;
+    let mut py = 0;
+    let mut d = 1 - r as i32;
+    while py <= px {
+        if filled {
+            hspan(lcd, cx - px, cx + px, cy + py, color);
+            hspan(lcd, cx - px, cx + px, cy - py, color);
+            hspan(lcd, cx - py, cx + py, cy + px, color);
+            hspan(lcd, cx - py, cx + py, cy - px, color);
+        } else {
+            for (dx, dy) in [
+                (px, py),
+                (py, px),
+                (-px, py),
+                (-py, px),
+                (px, -py),
+                (py, -px),
+                (-px, -py),
+                (-py, -px),
+            ] {
+                plot(lcd, cx + dx, cy + dy, color);
+            }
+        }
+        py += 1;
+        if d < 0 {
+            d += 2 * py + 1;
+        } else {
+            px -= 1;
+            d += 2 * (py - px) + 1;
+        }
+    }
+}
 
-    let d = 2 * r as u32;
-    Circle::new(Point::new(x as i32 - r as i32, y as i32 - r as i32), d)
-        .into_styled(style)
-        .draw(lcd)
-        .ok();
+fn hspan(lcd: &mut St7735<'_>, x0: i32, x1: i32, y: i32, color: Rgb565) {
+    let (mut a, mut b) = (x0, x1);
+    if a > b {
+        core::mem::swap(&mut a, &mut b);
+    }
+    while a <= b {
+        plot(lcd, a, y, color);
+        a += 1;
+    }
 }
 
 fn draw_text_with_font(

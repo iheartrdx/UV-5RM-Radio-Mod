@@ -117,6 +117,8 @@ pub struct Policy {
     pub bg: u16,
     pub accent: u16,
     pub splash_text: [u8; 16],
+    /// 0 keeps the settings roger beep. 1..=6 selects off, roger, MDC, coin, Morse K, chirp.
+    pub roger: u8,
     pub ranges: [Range; MAX_RANGES],
     pub range_count: u8,
 }
@@ -135,6 +137,7 @@ impl Policy {
         bg: 0,
         accent: 0,
         splash_text: [0xFF; 16],
+        roger: 0,
         ranges: [Range::EMPTY; MAX_RANGES],
         range_count: 0,
     };
@@ -244,6 +247,7 @@ impl Policy {
         put_u16(&mut buf, 16, self.bg);
         put_u16(&mut buf, 18, self.accent);
         buf[20..36].copy_from_slice(&self.splash_text);
+        buf[37] = self.roger;
         let n = buf[13] as usize;
         for (i, range) in self.ranges.iter().take(n).enumerate() {
             let at = 40 + i * 16;
@@ -289,6 +293,7 @@ impl Policy {
             bg: u16::from_le_bytes([buf[16], buf[17]]),
             accent: u16::from_le_bytes([buf[18], buf[19]]),
             splash_text: splash,
+            roger: buf[37],
             ranges,
             range_count: count as u8,
         })
@@ -567,6 +572,35 @@ mod tests {
         assert!(!board_id_ok("5RHNRFB-YP07 "));
         assert!(!board_id_ok("UV5RM-BK"));
         assert!(!board_id_ok(""));
+    }
+
+    #[test]
+    fn style_bytes_roundtrip_where_the_radio_reads_them() {
+        let mut p = sample();
+        p.theme = 2;
+        p.font = 1;
+        p.key_beep = 3;
+        p.boot_chirp = 2;
+        p.splash_mode = 1;
+        p.roger = 4;
+        p.fg = 0x1234;
+        p.bg = 0x0001;
+        p.accent = 0x00AB;
+        p.splash_text[..4].copy_from_slice(b"CALL");
+        let raw = p.encode();
+        assert_eq!(raw[8], 2);
+        assert_eq!(raw[9], 1);
+        assert_eq!(raw[10], 3);
+        assert_eq!(raw[11], 2);
+        assert_eq!(raw[12], 1);
+        assert_eq!(raw[37], 4);
+        assert_eq!(&raw[20..24], b"CALL");
+        assert_eq!(u16::from_le_bytes([raw[14], raw[15]]), 0x1234);
+        let back = Policy::decode(&raw).unwrap();
+        assert_eq!(back.roger, 4);
+        assert_eq!(back.theme, 2);
+        assert_eq!(back.boot_chirp, 2);
+        assert!(palette(back.theme, back.fg, back.bg, back.accent).unwrap().accent == 0x07E0);
     }
 
     #[test]

@@ -435,8 +435,7 @@ fn write_user_policy(app: &mut App<'_>, wire_addr: u16, data: &[u8]) {
         app.radio_mut().set_tx_table(table);
         app.radio_mut().set_key_beep(beep);
         #[cfg(feature = "user_style")]
-        app.radio_mut()
-            .set_look(uv5rm_policy::Look::from_record(&record));
+        crate::ui::style::install_record(&record);
         send_response(frame::CMD_WRITE, wire_addr, &[]);
     }
 }

@@ -202,6 +202,36 @@ where
     paint_lines(lcd, l1, l2);
 }
 
+/// Text splash: theme colours and the uploaded line, with the font choice.
+pub fn draw_user_splash<D>(lcd: &mut D, settings: &Settings)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    clear(lcd);
+    if let Some(text) = user_splash() {
+        let custom = ascii_line(&text);
+        if !custom.is_empty() {
+            splash_line(lcd, custom);
+            return;
+        }
+    }
+    let line = ascii_line(&settings.boot_text_line1);
+    let line = if line.is_empty() { "WELCOME" } else { line };
+    splash_line(lcd, line);
+}
+
+fn splash_line<D>(lcd: &mut D, line: &str)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let x = centered(line, SMALL_W);
+    text_small(lcd, line, x, 64, themed_fg());
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::font() == 2 {
+        text_small(lcd, line, x + 1, 64, themed_fg());
+    }
+}
+
 /// One line over the bottom of a splash image.
 pub fn draw_splash_caption<D>(lcd: &mut D)
 where

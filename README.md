@@ -216,24 +216,25 @@ When the range block is not enforced, the radio keeps its existing lock (the `F-
 
 A PIN can be stored with the ranges. The radio will not replace the block unless the programmer presents that PIN. A read wipes the digits and only says that a PIN is set. There is no keypad editor for the ranges; that is what keeps them from being changed on the radio itself.
 
-Key-beep choice (standard, high, low, double, or silent) is applied. The splash picture is still the boot logo the programmer writes. The boot melody and the roger beep are still the ones already stored in the radio's settings.
+Key-beep choice (standard, high, low, double, or silent) is applied. The splash picture is the boot logo in external flash. Splash text, the colour theme, and the font choice are drawn on the radio. Boot chirp 0 plays the melody already stored in settings; 1 and 2 are short presets; 3 is silent. A roger value in the same block overrides the settings roger beep when it is 1 through 6 (off, roger, MDC, coin, Morse K, chirp). 0 leaves the settings beep alone.
 
-Theme, font, and the boot-chirp preset id are written into the same block. The `user_style` Cargo feature that would paint them does not fit: linking it overflows the 60 KB application by about 2 KB, so it is off. The bytes stay valid for a later build that has room.
+The theme is the standby background and frequency colour, the status rule, the menu title and selection, and the text splash. Compact switches channel names to the smaller font already used by the menus. Heavy draws the splash text a second time, one pixel to the right. Both fonts were already in the firmware. The glyph bitmaps were not copied into external flash, because a second copy would not shrink the image while the menus still need the originals.
 
-To make the transmit gate fit, two existing visuals were removed: the CRT snow on the boot logo, and the dimmed logo behind menus. Menus are flat black. Transmit-only does not mute the receiver in this image; receive-only and receive-only ranges do block transmit.
+To make room, the thick line and circle rasteriser was replaced with a 1-pixel line and a small circle (add-on apps that plot still draw), the keypad padlock glyph was removed, the CRT snow on the logo was already gone, and menus stay flat black instead of showing the dimmed logo. The style block itself sits in RAM after it is read, so its colours are not stored again in the application image. Transmit-only still does not mute the receiver. Receive-only ranges and receive-only channels do block transmit.
 
-Flash, application region of 61440 bytes, release build, sections that occupy flash (vector, text, read-only data, and the initialised data copy):
+Flash, application region of 61440 bytes. The count is the vector table, code, read-only data, and the initialised data copied out of flash. Release settings were already `opt-level = "z"`, fat LTO, and one codegen unit.
 
 | Build | Bytes used | Bytes free |
 |---|---:|---:|
-| Before this change | 61208 | 232 |
-| This change (`user_policy` and `cal_restore`) | 61424 | 16 |
+| Before the range gate | 61208 | 232 |
+| Range gate only | 61424 | 16 |
+| Range gate plus on-radio style | 61192 | 248 |
 
 `cargo build --release` from `firmware-source` is the build that was measured. It was not run on a radio.
 
 ### Programmer
 
-`programmer/index.html` is the page for channels (including receive/transmit mode), the eight ranges, the PIN, the key beep, and a 160×128 splash preview. Open it in Chrome or Edge. The same files work offline:
+`programmer/index.html` edits channels (including receive/transmit mode), the eight ranges, the PIN, the theme, the font, the key beep, the boot chirp, the roger beep, and a splash preview (colours and text, plus the 160×128 logo). Open it in Chrome or Edge. The same files work offline:
 
 ```
 python3 programmer/serve.py
@@ -265,7 +266,7 @@ py source-changes\restore_stock.py vendor.BF COM3 SHA256_PREFIX
 
 ### CHIRP
 
-Putting the stock `PROGRAMBFNORMALU` clone back into this firmware was not done. It is a second protocol, and the application region has 16 bytes free after the range gate. A CHIRP driver that speaks the custom framing (`PROGRAMBF-5RH`, command bytes `R`/`W`, 32-byte channel records, mode in byte 19) would not need more firmware. It is not in this change. Until that driver exists, use the programmer pages. The old page can still save the channel list it already understands.
+The stock `PROGRAMBFNORMALU` clone is not in the firmware. `programmer/chirp_uv5rm.py` speaks `PROGRAMBF-5RH` from the PC, so it does not use any of the application flash. Copy it into CHIRP's `chirp/drivers` folder and pick **Baofeng UV-5RM custom**. It reads and writes the first 128 channels: name, frequency, split, wide/narrow, power, scan, and `RX` or `TX` at the start of the comment for the air mode. Tones and the range block stay on the programmer page.
 
 ## Building from source
 
@@ -283,11 +284,12 @@ Host checks, with no radio:
 ```
 python3 programmer/test_codec.py
 node programmer/test_codec.js
+python3 programmer/test_chirp_uv5rm.py
 python3 "UV-5RM Custom Firmware/source-changes/test_bf_image.py"
 cargo test -p uv5rm-policy --manifest-path "UV-5RM Custom Firmware/firmware-source/Cargo.toml" --target x86_64-unknown-linux-gnu
 ```
 
-The firmware Cargo config selects the thumb target, so the policy tests need `--target` set to the host. `user_style` is off because it does not fit. Building with `--features user_style` is the switch for colours, fonts, and splash text once something else has been removed to make room.
+The firmware Cargo config selects the thumb target, so the policy tests need `--target` set to the host. `user_style` is on in the default firmware build.
 
 To fit the new features, the firmware turns seven app calls that none of the included apps use into
 stubs: RF gain read and adjust, mic level, monitor, tone off, and the satellite apps' clock. They're

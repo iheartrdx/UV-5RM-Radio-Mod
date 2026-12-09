@@ -338,8 +338,6 @@ pub struct Radio<'a> {
 
     gate: Gate,
     key_beep: u8,
-    #[cfg(feature = "user_style")]
-    look: uv5rm_policy::Look,
 }
 
 impl<'a> Radio<'a> {
@@ -377,19 +375,7 @@ impl<'a> Radio<'a> {
             speaker_on: false,
             gate: Gate::inactive(),
             key_beep: 0,
-            #[cfg(feature = "user_style")]
-            look: uv5rm_policy::Look::STOCK,
         }
-    }
-
-    #[cfg(feature = "user_style")]
-    pub fn set_look(&mut self, look: uv5rm_policy::Look) {
-        self.look = look;
-    }
-
-    #[cfg(feature = "user_style")]
-    pub fn look(&self) -> uv5rm_policy::Look {
-        self.look
     }
 
     pub fn set_tx_table(&mut self, table: uv5rm_policy::TxTable) {
@@ -652,7 +638,7 @@ impl<'a> Radio<'a> {
     pub fn play_boot_tune(
         &mut self,
         syst: &mut SYST,
-        tune: &[(u8, u8); 48],
+        tune: &[(u8, u8)],
         mut should_abort: impl FnMut(&mut SYST) -> bool,
     ) -> bool {
         let mut speaker_connected = false;
