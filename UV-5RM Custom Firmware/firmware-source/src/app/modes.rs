@@ -237,6 +237,7 @@ fn start_range_scan(app: &mut App, syst: &mut SYST) {
     let s = &mut app.sides[app.master];
     s.vfo_chan = ChVfoMode::Vfo;
     s.rx_only = false;
+    s.air_mode = 0;
     s.reversed = false;
     s.name = [0; 12];
     s.rx_freq_hz = lo;

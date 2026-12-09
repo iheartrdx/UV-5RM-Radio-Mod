@@ -1,4 +1,4 @@
-use super::backdrop::draw_backdrop;
+use super::clear_strip;
 use super::list::{draw_list, Cache, ListSource};
 use super::{TextBuf, SCREEN_H};
 use crate::app::{self, band_count, band_label, label_str, menu_row, BAND_NAME};
@@ -24,10 +24,6 @@ struct ModeSource<'a, 'b> {
 impl<'a, 'b> ListSource for ModeSource<'a, 'b> {
     fn row_count(&mut self) -> usize {
         self.count as usize + 2
-    }
-
-    fn read_flash(&mut self, addr: u32, buf: &mut [u8]) {
-        self.app.storage_mut().read_raw(addr, buf);
     }
 
     fn label(&mut self, index: usize, w: &mut dyn core::fmt::Write) {
@@ -130,12 +126,7 @@ where
     }
     cache.snap = Some(snap);
 
-    draw_backdrop(
-        lcd,
-        &mut |addr, buf| app.storage_mut().read_raw(addr, buf),
-        0,
-        SCREEN_H,
-    );
+    clear_strip(lcd, 0, SCREEN_H);
     small(lcd, "CUSTOM RANGE (MHZ)", 12, FG);
 
     for (stage, label, hz, y) in [(0u8, "START", lo, 40), (1u8, "STOP", hi, 66)] {

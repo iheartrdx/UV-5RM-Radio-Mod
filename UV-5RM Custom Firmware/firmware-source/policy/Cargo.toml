@@ -1,0 +1,8 @@
+[package]
+name = "uv5rm-policy"
+version = "0.1.0"
+edition = "2021"
+description = "User frequency policy and radio-config codec for the UV-5RM firmware"
+license = "GPL-3.0-or-later"
+
+[dependencies]

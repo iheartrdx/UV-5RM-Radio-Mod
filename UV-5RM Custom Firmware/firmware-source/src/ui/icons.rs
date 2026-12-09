@@ -73,19 +73,3 @@ pub fn draw_battery<D>(
     }
 }
 
-pub fn draw_padlock<D>(target: &mut D, x: i32, y: i32, color: Rgb565)
-where
-    D: DrawTarget<Color = Rgb565>,
-{
-    let fill = PrimitiveStyle::with_fill(color);
-    let mut rect = |rx: i32, ry: i32, w: u32, h: u32| {
-        Rectangle::new(Point::new(x + rx, y + ry), Size::new(w, h))
-            .into_styled(fill)
-            .draw(target)
-            .ok();
-    };
-    rect(1, 0, 5, 1); // shackle
-    rect(0, 1, 1, 3);
-    rect(6, 1, 1, 3);
-    rect(0, 4, 7, 5); // body
-}

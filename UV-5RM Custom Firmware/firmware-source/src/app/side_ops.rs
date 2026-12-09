@@ -8,6 +8,7 @@ use super::{App, ChVfoMode, MAX_CHANNEL_NUM, NO_CHANNELS_HOLD_TICKS};
 
 pub(super) fn push_watching_config(app: &mut App) {
     let s = &app.sides[app.watching];
+    app.radio.set_channel_air_mode(s.air_mode);
     app.radio.set_frequency(s.cfg.freq_hz);
     app.radio.set_tx_frequency(s.cfg.tx_freq_hz);
     app.radio.set_power(s.cfg.power);

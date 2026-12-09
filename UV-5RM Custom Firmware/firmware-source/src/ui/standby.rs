@@ -14,6 +14,46 @@ use embedded_graphics::text::Text;
 const BG: Rgb565 = Rgb565::BLACK;
 const FG: Rgb565 = Rgb565::WHITE;
 const ACCENT: Rgb565 = Rgb565::new(24, 8, 4);
+
+fn screen_bg() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::bg();
+    }
+    BG
+}
+
+fn name_font() -> &'static embedded_graphics::mono_font::MonoFont<'static> {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::font() == 1 {
+        return &FONT_6X10;
+    }
+    &FONT_9X18
+}
+
+fn master_fg() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::fg();
+    }
+    FG
+}
+
+fn status_accent() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::accent();
+    }
+    ACCENT
+}
+
+fn status_alert() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::alert();
+    }
+    ALERT
+}
 const STATUS_BG: Rgb565 = Rgb565::BLACK;
 const AMBER: Rgb565 = Rgb565::new(31, 50, 0);
 const ALERT: Rgb565 = Rgb565::new(31, 8, 4);
@@ -230,9 +270,9 @@ fn full_redraw<D>(lcd: &mut D, app: &app::App, snap: &Snapshot)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    fill(lcd, 0, 0, SCREEN_W, SCREEN_H, BG);
+    fill(lcd, 0, 0, SCREEN_W, SCREEN_H, screen_bg());
     fill(lcd, 0, 0, SCREEN_W, STATUS_HEIGHT, STATUS_BG);
-    fill(lcd, 0, STATUS_HEIGHT, SCREEN_W, 1, ACCENT);
+    fill(lcd, 0, STATUS_HEIGHT, SCREEN_W, 1, status_accent());
     fill(lcd, 0, BAND_TOP1 - 1, SCREEN_W, 1, HAIR);
     fill(lcd, MARGIN, METER_RULE_Y, SCREEN_W - 2 * MARGIN, 1, HAIR);
 
@@ -245,7 +285,7 @@ where
     }
 
     if app.tx_prohibited() {
-        draw_overlay(lcd, "TX PROHIBITED", ALERT);
+        draw_overlay(lcd, "TX PROHIBITED", status_alert());
     } else if app.no_channels_notice() {
         draw_overlay(lcd, "NO CHANNELS", AMBER);
     }
@@ -434,9 +474,6 @@ where
     if app.vox_enabled() {
         text(lcd, "VOX", &FONT_5X8, x, baseline, AMBER);
         x += 4 * TINY_W;
-    }
-    if app.is_key_locked() {
-        icons::draw_padlock(lcd, x, 2, AMBER);
     }
     let short = app.chan_mode_short();
     text(
@@ -652,7 +689,7 @@ where
     let channel_mode = app.side_is_channel_mode(i);
     let name = app.side_name_str(i);
     let has_name = channel_mode && !name.is_empty();
-    let fg = if is_master { FG } else { SLAVE };
+    let fg = if is_master { master_fg() } else { SLAVE };
 
     let freq_hz = if transmitting_here {
         app.side_tx_freq_hz(i)
@@ -668,7 +705,7 @@ where
         match app.channel_display_mode() {
             ChannelDisplayMode::NameFreq if has_name => {
                 let shown = &name[..name.len().min(10)];
-                text(lcd, shown, &FONT_9X18, CONTENT_X + 3, baseline, fg);
+                text(lcd, shown, name_font(), CONTENT_X + 3, baseline, fg);
                 let mut freq_line: TextBuf<12> = TextBuf::new();
                 write!(
                     freq_line,
@@ -681,7 +718,7 @@ where
             }
             ChannelDisplayMode::Name if has_name => {
                 let shown = &name[..name.len().min(16)];
-                text_right(lcd, shown, &FONT_9X18, baseline, fg);
+                text_right(lcd, shown, name_font(), baseline, fg);
             }
             _ => draw_frequency(lcd, freq_hz, baseline, fg),
         }

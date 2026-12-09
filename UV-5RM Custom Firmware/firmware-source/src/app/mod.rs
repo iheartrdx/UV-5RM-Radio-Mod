@@ -213,6 +213,15 @@ impl<'a> App<'a> {
             .load_settings()
             .unwrap_or(flash_map::Settings::DEFAULT);
         let battery_cal = storage.read_battery_calibration();
+        #[cfg(feature = "user_policy")]
+        {
+            let record = storage.read_user_record();
+            let (table, beep) = crate::gate::table_from_record(&record);
+            radio.set_tx_table(table);
+            radio.set_key_beep(beep);
+            #[cfg(feature = "user_style")]
+            crate::ui::style::install_record(&record);
+        }
 
         let mut sides = [
             side::Side {
@@ -225,6 +234,7 @@ impl<'a> App<'a> {
                 offset_hz: 0,
                 reversed: false,
                 rx_only: false,
+                air_mode: 0,
                 ani_target: None,
                 scramble: 0,
                 busy_lock: false,
@@ -253,6 +263,7 @@ impl<'a> App<'a> {
                 offset_hz: 0,
                 reversed: false,
                 rx_only: false,
+                air_mode: 0,
                 ani_target: None,
                 scramble: 0,
                 busy_lock: false,
@@ -398,7 +409,17 @@ impl<'a> App<'a> {
         self.radio.set_rptrl(s.rptrl);
         self.radio.set_beeps_enabled(s.beeps_switch);
         self.radio.set_mic_gain_setting(s.boot_text_line2[10]);
-        self.radio.set_roger_tone(RogerTone::from_u8(s.roger_tone));
+        let roger = {
+            #[cfg(feature = "user_style")]
+            {
+                crate::ui::style::roger_override().unwrap_or(s.roger_tone)
+            }
+            #[cfg(not(feature = "user_style"))]
+            {
+                s.roger_tone
+            }
+        };
+        self.radio.set_roger_tone(RogerTone::from_u8(roger));
         self.radio.set_rit_offset(s.rit_offset as i32 * 10);
         self.radio
             .set_tx_allowed(BandLock::from_u8(s.band_lock).tx_ranges());

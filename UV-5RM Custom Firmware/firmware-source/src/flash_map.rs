@@ -268,6 +268,22 @@ impl Channel {
         }
     }
 
+    /// 0 = both, 1 = receive only, 2 = transmit only. Stored in byte 19,
+    /// above the band mask in bytes 17-18. `0xFF` (an empty slot) is both.
+    pub fn air_mode(&self) -> u8 {
+        let b = (self.decoder_code >> 24) as u8;
+        if b == 1 || b == 2 {
+            b
+        } else {
+            0
+        }
+    }
+
+    pub fn set_air_mode(&mut self, mode: u8) {
+        let mode = if mode == 1 || mode == 2 { mode } else { 0 };
+        self.decoder_code = (self.decoder_code & 0x00FF_FFFF) | ((mode as u32) << 24);
+    }
+
     pub fn ani_target(&self) -> Option<u8> {
         let idx = self.dtmf_group & 0x1f;
         if (idx as usize) < addr::CONTACT_COUNT {

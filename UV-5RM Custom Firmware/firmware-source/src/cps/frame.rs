@@ -16,11 +16,16 @@ pub const CMD_SAT_WRITE: u8 = 0x53; // 'S'
 
 pub const CMD_READ_FLASH_RAW: u8 = 0x44; // 'D'
 
+/// Rewrite one 64-byte chunk of the calibration sector at 0xF000.
+/// The first chunk (offset 0) erases that sector first.
+pub const CMD_WRITE_CAL: u8 = 0x43; // 'C'
+
 pub const CMD_ERROR: u8 = 0xEE;
 
 pub const ERR_BAD_CRC: u8 = 0x01;
 pub const ERR_BAD_ADDR: u8 = 0x02;
 pub const ERR_BAD_LEN: u8 = 0x03;
+pub const ERR_PIN: u8 = 0x04;
 
 pub const MAX_DATA: usize = 512;
 
