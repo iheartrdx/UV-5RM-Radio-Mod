@@ -46,20 +46,40 @@ pub fn clear<D>(lcd: &mut D)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    fill(lcd, 0, 0, SCREEN_W, SCREEN_H, BG);
+    fill(lcd, 0, 0, SCREEN_W, SCREEN_H, themed_bg());
+}
+
+fn boot_font() -> &'static embedded_graphics::mono_font::MonoFont<'static> {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::font() == 1 {
+        return &FONT_6X10;
+    }
+    &FONT_9X18
 }
 
 fn text_big<D>(lcd: &mut D, s: &str, x: i32, baseline: i32, color: Rgb565)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    Text::new(
-        s,
-        Point::new(x, baseline),
-        MonoTextStyle::new(&FONT_9X18, color),
-    )
-    .draw(lcd)
-    .ok();
+    let font = boot_font();
+    let origin = if font.character_size.height < FONT_9X18.character_size.height {
+        Point::new(x, baseline - 4)
+    } else {
+        Point::new(x, baseline)
+    };
+    Text::new(s, origin, MonoTextStyle::new(font, color))
+        .draw(lcd)
+        .ok();
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::font() == 2 {
+        Text::new(
+            s,
+            Point::new(origin.x + 1, origin.y),
+            MonoTextStyle::new(font, color),
+        )
+        .draw(lcd)
+        .ok();
+    }
 }
 
 fn text_small<D>(lcd: &mut D, s: &str, x: i32, baseline: i32, color: Rgb565)
@@ -87,6 +107,20 @@ fn ascii_line(raw: &[u8; 16]) -> &str {
     super::ascii_str(&raw[..end])
 }
 
+fn user_splash() -> Option<[u8; 16]> {
+    #[cfg(feature = "user_style")]
+    {
+        let mode = crate::ui::style::splash_mode();
+        if mode == 1 || mode == 3 {
+            let t = crate::ui::style::splash_text();
+            if t.iter().any(|&b| b != 0 && b != 0xFF) {
+                return Some(t);
+            }
+        }
+    }
+    None
+}
+
 fn text_lines(settings: &Settings) -> (&str, &str) {
     let l1 = ascii_line(&settings.boot_text_line1);
     let l2 = ascii_line(&settings.boot_text_line2);
@@ -97,30 +131,53 @@ fn text_lines(settings: &Settings) -> (&str, &str) {
     }
 }
 
+fn themed_fg() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::fg();
+    }
+    FG
+}
+
+fn themed_bg() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::bg();
+    }
+    BG
+}
+
+fn themed_accent() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::accent();
+    }
+    ACCENT
+}
+
 fn draw_header<D>(lcd: &mut D)
 where
     D: DrawTarget<Color = Rgb565>,
 {
     const MODEL: &str = "UV-5RH";
     const FIRMWARE: &str = "Sylph";
-    fill(lcd, 0, 0, SCREEN_W, 26, HEADER_BG);
-    fill(lcd, 0, 26, SCREEN_W, 2, ACCENT);
-    text_big(lcd, MODEL, 7, 19, FG);
+    fill(lcd, 0, 0, SCREEN_W, 26, themed_bg());
+    fill(lcd, 0, 26, SCREEN_W, 2, themed_accent());
+    text_big(lcd, MODEL, 7, 19, themed_fg());
     text_big(
         lcd,
         FIRMWARE,
         SCREEN_W - 7 - FIRMWARE.len() as i32 * BIG_W,
         19,
-        ACCENT,
+        themed_accent(),
     );
 }
 
-fn draw_lines<D>(lcd: &mut D, settings: &Settings)
+fn paint_lines<D>(lcd: &mut D, l1: &str, l2: &str)
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let (l1, l2) = text_lines(settings);
-    text_big(lcd, l1, centered(l1, BIG_W), 52, FG);
+    text_big(lcd, l1, centered(l1, BIG_W), 52, themed_fg());
 
     let x2 = centered(l2, SMALL_W);
     text_small(lcd, l2, x2, 72, AMBER);
@@ -128,6 +185,37 @@ where
     fill(lcd, 8, rule_y, x2 - 14, 1, HAIR);
     let right = x2 + l2.len() as i32 * SMALL_W + 6;
     fill(lcd, right, rule_y, SCREEN_W - 8 - right, 1, HAIR);
+}
+
+fn draw_lines<D>(lcd: &mut D, settings: &Settings)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    if let Some(text) = user_splash() {
+        let l1 = ascii_line(&text);
+        if !l1.is_empty() {
+            paint_lines(lcd, l1, "");
+            return;
+        }
+    }
+    let (l1, l2) = text_lines(settings);
+    paint_lines(lcd, l1, l2);
+}
+
+/// One line over the bottom of a splash image.
+pub fn draw_splash_caption<D>(lcd: &mut D)
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let Some(text) = user_splash() else {
+        return;
+    };
+    let line = ascii_line(&text);
+    if line.is_empty() {
+        return;
+    }
+    fill(lcd, 0, 108, SCREEN_W, 20, themed_bg());
+    text_small(lcd, line, centered(line, SMALL_W), 122, themed_fg());
 }
 
 const GAUGE_Y: i32 = 97;

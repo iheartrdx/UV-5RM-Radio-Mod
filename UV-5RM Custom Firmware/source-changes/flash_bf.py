@@ -1,8 +1,16 @@
-"""Send a one-region .BF to the KDH bootloader. Same frame sequence as tools/flash.py in bf-5rh-firmware-open."""
-import hashlib, struct, sys, time
+"""Send a one-region .BF to the KDH bootloader. Same frame sequence as tools/flash.py in bf-5rh-firmware-open.
+
+The last argument is the boot-screen text. This tool refuses anything other than 5RHNRFB-YP07.
+"""
+import hashlib, os, struct, sys, time
 import serial
 
-BF, PORT, EXPECT_SHA = sys.argv[1:4]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bf_image
+
+if len(sys.argv) != 5:
+    raise SystemExit("usage: flash_bf.py FILE.BF PORT SHA256_PREFIX 5RHNRFB-YP07")
+BF, PORT, EXPECT_SHA, BOARD = sys.argv[1:5]
 HEADER, FOOTER = 0xAA, 0xEF
 CMD_HANDSHAKE, CMD_UPDATE, CMD_PACKAGES, CMD_END = 0x01, 0x03, 0x04, 0x45
 ACK, CHUNK, RETRIES, TIMEOUT = 0x06, 1024, 5, 2.0
@@ -31,6 +39,9 @@ assert sha.startswith(EXPECT_SHA), f"file hash {sha[:16]} != {EXPECT_SHA}"
 count, len_fw, len_data = struct.unpack_from(">BLL", raw, 0)
 assert count == 1 and len_data == 0 and len(raw) == 16 + len_fw and 0 < len_fw <= 0xF000, (count, len_fw, len_data)
 region = raw[16:]
+plain = bf_image.crypt(region)
+kind = bf_image.image_matches_board(plain, BOARD, sha.startswith(bf_image.HISTORICAL_SHA_PREFIX))
+print(f"board check: {kind}, boot screen {BOARD}")
 assert region[3] == 0x20 and region[7] == 0x08, "vector table doesn't look like an application"
 pkgs = -(-len_fw // CHUNK)
 print(f"file ok: sha {sha[:16]}, {len_fw} bytes, {pkgs} packages")

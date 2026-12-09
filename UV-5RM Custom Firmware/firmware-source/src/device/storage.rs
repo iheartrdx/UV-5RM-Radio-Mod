@@ -297,6 +297,17 @@ impl<'a> Storage<'a> {
         self.norflash.erase_sector(addr::FM_ADDR);
     }
 
+    pub fn read_user_record(&mut self) -> [u8; uv5rm_policy::RECORD_LEN] {
+        let mut buf = [0xFFu8; uv5rm_policy::RECORD_LEN];
+        self.norflash.read_bytes(uv5rm_policy::NOR_ADDR, &mut buf);
+        buf
+    }
+
+    pub fn save_user_policy(&mut self, record: &[u8; uv5rm_policy::RECORD_LEN]) {
+        self.norflash.erase_sector(uv5rm_policy::NOR_ADDR);
+        self.norflash.write_bytes(uv5rm_policy::NOR_ADDR, record);
+    }
+
     pub fn read_raw(&mut self, addr: u32, buf: &mut [u8]) {
         self.norflash.read_bytes(addr, buf);
     }

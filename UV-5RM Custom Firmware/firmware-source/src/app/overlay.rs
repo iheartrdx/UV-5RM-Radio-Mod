@@ -883,10 +883,6 @@ impl<'a> ListSource for BufferListSource<'a> {
         self.total
     }
 
-    fn read_flash(&mut self, addr: u32, buf: &mut [u8]) {
-        app_ref().storage_mut().read_raw(addr, buf);
-    }
-
     fn label(&mut self, index: usize, w: &mut dyn core::fmt::Write) {
         if let Some(row) = self.window_row(index) {
             let end = row

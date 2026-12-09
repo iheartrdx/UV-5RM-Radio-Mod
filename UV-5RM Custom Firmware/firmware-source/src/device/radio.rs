@@ -2,6 +2,7 @@
 
 use crate::board;
 use crate::drivers::fd6818b::{AfOutState, Fd6818};
+use crate::gate::Gate;
 pub use crate::drivers::fd6818b::{Modulation, Power, RawTone, SubAudio};
 use crate::hal::{adc, debounce, delay};
 use at32f421_pac as pac;
@@ -334,6 +335,11 @@ pub struct Radio<'a> {
     monitor: bool,
 
     speaker_on: bool,
+
+    gate: Gate,
+    key_beep: u8,
+    #[cfg(feature = "user_style")]
+    look: uv5rm_policy::Look,
 }
 
 impl<'a> Radio<'a> {
@@ -369,7 +375,44 @@ impl<'a> Radio<'a> {
             tx_allowed: FreqRanges::hardware(),
             monitor: false,
             speaker_on: false,
+            gate: Gate::inactive(),
+            key_beep: 0,
+            #[cfg(feature = "user_style")]
+            look: uv5rm_policy::Look::STOCK,
         }
+    }
+
+    #[cfg(feature = "user_style")]
+    pub fn set_look(&mut self, look: uv5rm_policy::Look) {
+        self.look = look;
+    }
+
+    #[cfg(feature = "user_style")]
+    pub fn look(&self) -> uv5rm_policy::Look {
+        self.look
+    }
+
+    pub fn set_tx_table(&mut self, table: uv5rm_policy::TxTable) {
+        #[cfg(feature = "user_policy")]
+        self.gate.set_table(table);
+        #[cfg(not(feature = "user_policy"))]
+        let _ = table;
+    }
+
+    #[cfg(feature = "user_policy")]
+    pub fn channel_air_mode(&self) -> u8 {
+        self.gate.channel_mode()
+    }
+
+    pub fn set_channel_air_mode(&mut self, mode: u8) {
+        #[cfg(feature = "user_policy")]
+        self.gate.set_channel_mode(mode);
+        #[cfg(not(feature = "user_policy"))]
+        let _ = mode;
+    }
+
+    pub fn set_key_beep(&mut self, id: u8) {
+        self.key_beep = id;
     }
 
     /// Cut all RF power immediately, for power-off.
@@ -573,7 +616,14 @@ impl<'a> Radio<'a> {
             self.fd6818.wake(syst);
             self.rf_parked = false;
         }
-        self.play_tone_sequence(syst, &BEEP_TONES, false, true);
+        let tones: &[(u8, u8)] = match self.key_beep {
+            1 => &[(88, 4)],
+            2 => &[(40, 8)],
+            3 => &[(70, 3), (0, 2), (90, 3)],
+            4 => return,
+            _ => &BEEP_TONES,
+        };
+        self.play_tone_sequence(syst, tones, false, true);
     }
 
     /// Local-speaker-only tone sequence; never keys the transmitter.
@@ -920,7 +970,8 @@ impl<'a> Radio<'a> {
 
     #[must_use]
     pub fn enter_tx(&mut self, syst: &mut SYST) -> bool {
-        if !self.tx_allowed.allows(self.cfg.tx_freq_hz)
+        let legacy = self.tx_allowed.allows(self.cfg.tx_freq_hz);
+        if !self.gate.allow_tx(self.cfg.tx_freq_hz, legacy)
             || self.cfg.modulation != Modulation::Fm
         {
             return false;

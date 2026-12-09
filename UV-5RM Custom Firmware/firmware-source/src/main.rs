@@ -7,6 +7,7 @@ mod cps;
 mod device;
 mod drivers;
 mod flash_map;
+mod gate;
 mod hal;
 mod ui;
 
@@ -28,6 +29,12 @@ const CYCLES_PER_MS: u32 = SCLK_HZ / 1_000;
 
 const TEST_FREQ_HZ: u32 = 439_500_000;
 const WIDE_BAND: bool = true;
+
+/// Kept in the image so the flasher can tell this build is for the board
+/// whose stock boot screen reads `5RHNRFB-YP07`. Not a runtime check.
+#[used]
+#[no_mangle]
+static HW_TAG: [u8; 16] = *b"HW:5RHNRFB-YP07\0";
 
 fn delay_ms(ms: u32) {
     cortex_m::asm::delay(ms.saturating_mul(CYCLES_PER_MS));
@@ -346,39 +353,82 @@ fn main() -> ! {
     );
     app.init_battery_samples();
 
-    // Logo boot: a CRT warming up. A few frames of snow, then the logo, which
-    // glitches and flickers through the hold below.
+    // The CRT snow effect used to live here. It was removed so the user
+    // policy gate fits in the 60 KB application region. The logo still shows.
     const BANDS: u16 = flash_map::BOOT_LOGO_HEIGHT / ui::boot::LOGO_CHUNK_ROWS;
-    let mut seed = hal::uptime::now32() | 1;
     let boot_mode = app.settings().boot_display_mode;
-    backlight.on();
-    match boot_mode {
-        1 | 2 => {
-            for _ in 0..6 {
-                ui::boot::draw_snow(
-                    display.as_draw_target(),
-                    0,
-                    flash_map::BOOT_LOGO_HEIGHT,
-                    &mut seed,
-                );
-            }
-            draw_boot_logo(&mut display, &mut app, 0, BANDS);
+    let (splash_mode, boot_chirp) = {
+        #[cfg(feature = "user_style")]
+        {
+            let look = app.radio_mut().look();
+            (look.splash_mode, look.boot_chirp)
         }
-        // 0 = None: screen is already cleared black from just after
-        // `display.init()`, nothing more to draw.
-        _ => {}
+        #[cfg(not(feature = "user_style"))]
+        {
+            (0u8, 0u8)
+        }
+    };
+    let show_boot = splash_mode != 0 || boot_mode != 0;
+    backlight.on();
+    if show_boot {
+        #[cfg(feature = "user_style")]
+        if splash_mode == 1 {
+            ui::boot::draw_message(
+                display.as_draw_target(),
+                app.settings(),
+                app.battery_voltage_cv(),
+                app.battery_bars(),
+                chip_id,
+            );
+        }
+        #[cfg(feature = "user_style")]
+        let drew_text = splash_mode == 1;
+        #[cfg(not(feature = "user_style"))]
+        let drew_text = false;
+        if !drew_text {
+            draw_boot_logo(&mut display, &mut app, 0, BANDS);
+            #[cfg(feature = "user_style")]
+            if splash_mode == 3 {
+                ui::boot::draw_splash_caption(display.as_draw_target());
+            }
+        }
     }
 
-    if boot_mode != 0 {
-        if app.settings().boot_sound_enabled {
-            let tune = app.settings().boot_tune;
+    if show_boot {
+        #[cfg(feature = "user_style")]
+        let preset = match boot_chirp {
+            1 => {
+                let mut t = [(0u8, 0u8); 48];
+                t[0] = (25, 3);
+                t[1] = (32, 3);
+                t[2] = (37, 6);
+                Some(t)
+            }
+            2 => {
+                let mut t = [(0u8, 0u8); 48];
+                t[0] = (20, 6);
+                t[1] = (13, 8);
+                Some(t)
+            }
+            3 => None,
+            _ => None,
+        };
+        #[cfg(not(feature = "user_style"))]
+        let preset: Option<[(u8, u8); 48]> = None;
+        let tune = if let Some(preset) = preset {
+            Some(preset)
+        } else if boot_chirp != 3 && app.settings().boot_sound_enabled {
+            Some(app.settings().boot_tune)
+        } else {
+            None
+        };
+        if let Some(tune) = tune {
             app.radio_mut().play_boot_tune(&mut cp.SYST, &tune, |_| {
                 board::read_power_key(&dp.gpiob)
             });
         }
 
-        let mut remaining_ms: u32 = 1000;
-        let mut glitch: Option<u16> = None;
+        let mut remaining_ms: u32 = 800;
         while remaining_ms > 0 {
             check_power_off(
                 &dp.gpiob,
@@ -387,28 +437,9 @@ fn main() -> ! {
                 &mut app,
                 &mut cp.SYST,
             );
-            backlight.on();
-            if let Some(band) = glitch.take() {
-                draw_boot_logo(&mut display, &mut app, band, band + 3);
-            }
-            let r = ui::boot::next_random(&mut seed);
-            if remaining_ms > 60 && r & 3 == 0 {
-                let band = (r >> 8) as u16 % (BANDS - 2);
-                ui::boot::draw_snow(
-                    display.as_draw_target(),
-                    band * ui::boot::LOGO_CHUNK_ROWS,
-                    3 * ui::boot::LOGO_CHUNK_ROWS,
-                    &mut seed,
-                );
-                glitch = Some(band);
-            }
-            if remaining_ms > 60 && r & 0x70 == 0 {
-                backlight.off();
-            }
-            delay_ms(30);
-            remaining_ms = remaining_ms.saturating_sub(30);
+            delay_ms(40);
+            remaining_ms = remaining_ms.saturating_sub(40);
         }
-        backlight.on();
     }
 
     let mut ui_state = ui::UiState::new();

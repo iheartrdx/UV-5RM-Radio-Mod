@@ -38,8 +38,10 @@ pub(super) struct Side {
     pub freq_dir: u8,
     pub offset_hz: u32,
     pub reversed: bool,
-    /// Channel has a blank TX frequency; PTT must never key it.
+    /// Channel has a blank TX frequency, or its air mode is receive-only.
     pub rx_only: bool,
+    /// 0 both, 1 receive only, 2 transmit only. See `Channel::air_mode`.
+    pub air_mode: u8,
     /// Default ANI call target for this channel/VFO (a contact-table
     /// index), used when there's no runtime override selected. Loaded from
     /// `Channel`/`VfoMode`'s `dtmf_group` low 5 bits.
@@ -85,6 +87,7 @@ impl Side {
     pub fn load_vfo(&mut self, vfo: &flash_map::VfoMode) {
         self.vfo_chan = ChVfoMode::Vfo;
         self.rx_only = false;
+        self.air_mode = 0;
         self.name = [0; 12];
         self.rx_freq_hz = vfo.freq_deci_hz() * 10;
         self.freq_dir = vfo.freq_dir();
@@ -130,6 +133,7 @@ impl Side {
         let backup = self.vfo_backup;
         self.vfo_chan = ChVfoMode::Vfo;
         self.rx_only = false;
+        self.air_mode = 0;
         self.name = [0; 12];
         self.rx_freq_hz = backup.rx_freq_hz;
         self.freq_dir = backup.freq_dir;
@@ -149,7 +153,8 @@ impl Side {
         self.channel_num = num;
         self.rx_freq_hz = ch.rx_freq_deci_hz() * 10;
         self.tx_freq_hz = ch.tx_freq_deci_hz() * 10;
-        self.rx_only = ch.tx_is_blank();
+        self.air_mode = ch.air_mode();
+        self.rx_only = ch.tx_is_blank() || self.air_mode == 1;
         self.cfg.modulation = modulation_for(self.rx_freq_hz);
         self.ani_target = ch.ani_target();
         self.scramble = ch.scramble();

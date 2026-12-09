@@ -36,6 +36,8 @@ pub(super) fn set_ptt(app: &mut App, syst: &mut SYST, pressed: bool) {
         if external && !super::overlay::tx_enabled() {
             return;
         }
+        app.radio
+            .set_channel_air_mode(app.sides[app.master].air_mode);
         if app.settings.tx_forbid
             || (!external && app.sides[app.master].rx_only)
         {

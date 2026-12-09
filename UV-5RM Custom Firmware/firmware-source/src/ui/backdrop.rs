@@ -20,6 +20,7 @@ fn dim(raw: u16) -> u16 {
 
 /// Repaint part of a menu with the skull, one line at a time: the whole logo is
 /// more than twice the radio's RAM.
+#[allow(dead_code)]
 pub(crate) fn draw_backdrop<D>(
     lcd: &mut D,
     read: &mut dyn FnMut(u32, &mut [u8]),

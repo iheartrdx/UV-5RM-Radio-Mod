@@ -2,9 +2,11 @@
 
 Step-by-step commands for flashing the custom firmware yourself, one radio at a time.
 
-> **Read this first.** No copy of the factory firmware exists for this hardware. Once a stock
-> radio is flashed, it can't go back, and CHIRP stops working with it. Only flash a radio whose
-> ID screen says `5RHNRFB-YP07` (turn it on while holding **8** to check).
+> **Read this first.** Hold **8** while turning the radio on and only continue when the screen
+> says `5RHNRFB-YP07`. The flasher now requires that text and refuses a file that is not an
+> application for this memory map. The bootloader still cannot read the chip, so a vendor `.BF`
+> is the only stock image that can be written back. CHIRP's stock clone does not speak to the
+> custom firmware.
 
 ## What you need
 
@@ -47,8 +49,17 @@ This saves the channels, settings and the list of installed apps, then restarts 
 **Stock radio (first flash):**
 
 ```
-mkdir my-backup
-py source-changes\radio_read.py COM3 my-backup\factory_memory.img
+py source-changes\backup_full.py stock COM3 my-backup
+```
+
+This reads the stock clone area and tries the calibration sector. It does not read the
+application out of the MCU. Keep a vendor `.BF` if you have one; that is the file
+`restore_stock.py` can write back.
+
+**Radio already running this firmware, including ranges and calibration:**
+
+```
+py source-changes\backup_full.py custom COM3 my-backup
 ```
 
 If it doesn't answer, turn the radio off and on again and retry.
@@ -74,7 +85,7 @@ This is the step that writes. It takes under a minute. Don't touch the radio or 
 it finishes.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e76b5a605732f523
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e76b5a605732f523 5RHNRFB-YP07
 ```
 
 The last argument is the start of the file's SHA-256. The tool refuses to send a file that

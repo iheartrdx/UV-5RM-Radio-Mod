@@ -13,10 +13,6 @@ impl<'a, 'b> ListSource for LauncherSource<'a, 'b> {
         self.0.launcher_item_count()
     }
 
-    fn read_flash(&mut self, addr: u32, buf: &mut [u8]) {
-        self.0.storage_mut().read_raw(addr, buf);
-    }
-
     fn label(&mut self, index: usize, w: &mut dyn core::fmt::Write) {
         self.0.launcher_label_at(index, w);
     }

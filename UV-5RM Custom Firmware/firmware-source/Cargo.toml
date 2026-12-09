@@ -1,5 +1,5 @@
 [workspace]
-members = ["abi"]
+members = ["abi", "policy"]
 
 [package]
 name = "bf5rh-fw"
@@ -12,7 +12,13 @@ test = false
 bench = false
 
 [features]
-default = []
+default = ["user_policy", "cal_restore"]
+# Programmable ranges, per-channel RX/TX mode, and the TX-path gate.
+user_policy = []
+# Boot splash text, colour theme, font size, and beep choice. Needs the policy block.
+user_style = ["user_policy"]
+# Host can write the calibration sector back. Off by itself it is not linked.
+cal_restore = []
 
 [dependencies]
 cortex-m = "0.7"
@@ -21,6 +27,7 @@ panic-halt = "0.2"
 at32f421-pac = { path = "at32f421-pac", features = ["rt"] }
 embedded-graphics = "0.8"
 bf5rh-abi = { path = "abi" }
+uv5rm-policy = { path = "policy" }
 
 [profile.release]
 opt-level = "z"

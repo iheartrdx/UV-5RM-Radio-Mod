@@ -1,5 +1,7 @@
 pub(crate) mod boot;
 pub(crate) mod cps;
+#[cfg(feature = "user_style")]
+pub(crate) mod style;
 mod backdrop;
 mod icons;
 mod launcher;

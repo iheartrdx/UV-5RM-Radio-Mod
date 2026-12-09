@@ -14,6 +14,22 @@ use embedded_graphics::text::Text;
 const BG: Rgb565 = Rgb565::BLACK;
 const FG: Rgb565 = Rgb565::WHITE;
 const ACCENT: Rgb565 = Rgb565::new(24, 8, 4);
+
+fn status_accent() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::accent();
+    }
+    ACCENT
+}
+
+fn status_alert() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if crate::ui::style::themed() {
+        return crate::ui::style::alert();
+    }
+    ALERT
+}
 const STATUS_BG: Rgb565 = Rgb565::BLACK;
 const AMBER: Rgb565 = Rgb565::new(31, 50, 0);
 const ALERT: Rgb565 = Rgb565::new(31, 8, 4);
@@ -232,7 +248,7 @@ where
 {
     fill(lcd, 0, 0, SCREEN_W, SCREEN_H, BG);
     fill(lcd, 0, 0, SCREEN_W, STATUS_HEIGHT, STATUS_BG);
-    fill(lcd, 0, STATUS_HEIGHT, SCREEN_W, 1, ACCENT);
+    fill(lcd, 0, STATUS_HEIGHT, SCREEN_W, 1, status_accent());
     fill(lcd, 0, BAND_TOP1 - 1, SCREEN_W, 1, HAIR);
     fill(lcd, MARGIN, METER_RULE_Y, SCREEN_W - 2 * MARGIN, 1, HAIR);
 
@@ -245,7 +261,7 @@ where
     }
 
     if app.tx_prohibited() {
-        draw_overlay(lcd, "TX PROHIBITED", ALERT);
+        draw_overlay(lcd, "TX PROHIBITED", status_alert());
     } else if app.no_channels_notice() {
         draw_overlay(lcd, "NO CHANNELS", AMBER);
     }

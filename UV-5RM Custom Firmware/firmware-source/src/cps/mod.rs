@@ -111,6 +111,10 @@ pub fn run_session(
                 handle_sat_write(app, frame.addr, &frame.data[..frame.len])
             }
             frame::CMD_READ_FLASH_RAW => handle_read_flash_raw(app, frame.addr),
+            #[cfg(feature = "cal_restore")]
+            frame::CMD_WRITE_CAL => {
+                handle_write_cal(app, frame.addr, &frame.data[..frame.len])
+            }
             frame::CMD_END => {
                 send_response(frame::CMD_END, frame.addr, &[]);
                 hal::uart::flush(); // let the ACK bytes drain out before reset
@@ -143,6 +147,8 @@ fn handle_read(app: &mut App<'_>, wire_addr: u16) {
         let contact = app.storage_mut().read_contact(idx);
         buf[..addr::CONTACT_SIZE as usize].copy_from_slice(&contact.to_bytes());
         Some(addr::CONTACT_SIZE as usize)
+    } else if logical == uv5rm_policy::WIRE_ADDR as u32 {
+        read_user_policy(app, &mut buf)
     } else if logical == addr::FM_ADDR {
         let channels = app.storage_mut().load_fm_channels().unwrap_or(
             [flash_map::FM_CHANNEL_EMPTY; flash_map::FM_CHANNEL_COUNT],
@@ -203,6 +209,8 @@ fn handle_write(app: &mut App<'_>, wire_addr: u16, data: &[u8]) {
         app.storage_mut()
             .write_contact(idx, &flash_map::Contact::from_bytes(&raw));
         true
+    } else if logical == uv5rm_policy::WIRE_ADDR as u32 {
+        return write_user_policy(app, wire_addr, data);
     } else if logical == addr::FM_ADDR
         && data.len() == flash_map::FM_CHANNEL_COUNT * 2
     {
@@ -364,6 +372,90 @@ fn handle_read_flash_raw(app: &mut App<'_>, wire_addr: u16) {
     let mut buf = [0u8; FLASH_RAW_CHUNK as usize];
     app.storage_mut().read_raw(addr, &mut buf);
     send_response(frame::CMD_READ_FLASH_RAW, wire_addr, &buf);
+}
+
+fn read_user_policy(
+    app: &mut App<'_>,
+    buf: &mut [u8; frame::MAX_DATA],
+) -> Option<usize> {
+    #[cfg(not(feature = "user_policy"))]
+    {
+        let _ = (app, buf);
+        return None;
+    }
+    #[cfg(feature = "user_policy")]
+    {
+        let mut rec = app.storage_mut().read_user_record();
+        let pin = u16::from_le_bytes([rec[6], rec[7]]);
+        if crate::gate::table_from_record(&rec).0.pin != uv5rm_policy::PIN_NONE && pin != uv5rm_policy::PIN_NONE
+        {
+            rec[6] = 0xFF;
+            rec[7] = 0xFF;
+            rec[36] = 1;
+            crate::gate::seal_record(&mut rec);
+        }
+        buf[..uv5rm_policy::RECORD_LEN].copy_from_slice(&rec);
+        Some(uv5rm_policy::RECORD_LEN)
+    }
+}
+
+fn write_user_policy(app: &mut App<'_>, wire_addr: u16, data: &[u8]) {
+    #[cfg(not(feature = "user_policy"))]
+    {
+        let _ = (app, data);
+        send_error(wire_addr, frame::ERR_BAD_ADDR);
+    }
+    #[cfg(feature = "user_policy")]
+    {
+        if data.len() != uv5rm_policy::WRITE_LEN {
+            send_error(wire_addr, frame::ERR_BAD_LEN);
+            return;
+        }
+        let presented = u16::from_le_bytes([data[0], data[1]]);
+        let stored = app.storage_mut().read_user_record();
+        let stored_table = crate::gate::table_from_record(&stored).0;
+        let have_record = stored[0..4] == *b"U5PL";
+        if have_record
+            && stored_table.pin != uv5rm_policy::PIN_NONE
+            && stored_table.pin != presented
+        {
+            send_error(wire_addr, frame::ERR_PIN);
+            return;
+        }
+        let mut record = [0u8; uv5rm_policy::RECORD_LEN];
+        record.copy_from_slice(&data[2..]);
+        record[36] = 0;
+        crate::gate::seal_record(&mut record);
+        if record[0..4] != *b"U5PL" || record[4] != uv5rm_policy::VERSION {
+            send_error(wire_addr, frame::ERR_BAD_CRC);
+            return;
+        }
+        app.storage_mut().save_user_policy(&record);
+        let (table, beep) = crate::gate::table_from_record(&record);
+        app.radio_mut().set_tx_table(table);
+        app.radio_mut().set_key_beep(beep);
+        #[cfg(feature = "user_style")]
+        app.radio_mut()
+            .set_look(uv5rm_policy::Look::from_record(&record));
+        send_response(frame::CMD_WRITE, wire_addr, &[]);
+    }
+}
+
+#[cfg(feature = "cal_restore")]
+fn handle_write_cal(app: &mut App<'_>, wire_addr: u16, data: &[u8]) {
+    const CAL_BASE: u32 = 0xF000;
+    const CAL_LEN: u32 = 0x400;
+    let offset = wire_addr as u32 * 64;
+    if data.len() != 64 || offset.saturating_add(64) > CAL_LEN {
+        send_error(wire_addr, frame::ERR_BAD_ADDR);
+        return;
+    }
+    let storage = app.storage_mut();
+    if offset == 0 {
+        storage.norflash.erase_sector(CAL_BASE);
+    }
+    storage.write_raw(CAL_BASE + offset, data);
+    send_response(frame::CMD_WRITE_CAL, wire_addr, &[]);
 }
 
 fn send_response(cmd: u8, addr: u16, data: &[u8]) {

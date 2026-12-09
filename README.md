@@ -6,9 +6,12 @@ Custom firmware and add-on apps for the Baofeng UV-5RM, built on the open-source
 is `TEXT`: short text messages between two radios, with delivery confirmation and no phone,
 internet or extra hardware.
 
-> **Flashing can't be undone.** No copy of the factory firmware is known for this hardware, so
-> there's no way back to stock, and CHIRP stops working with the radio. A bad flash could brick
-> it. This has only been run on two radios, so use it at your own risk.
+> **Read the boot screen before you flash.** Hold **8** while turning the radio on. This tree
+> only accepts `5RHNRFB-YP07`. The bootloader cannot tell the flasher which board it is, and it
+> cannot read the application back out, so keep any vendor `.BF` you have. CHIRP's stock clone
+> still does not speak to the custom firmware. A bad flash can brick the radio. Nothing in this
+> change was run on a real radio: the firmware was checked by building it, and the range rules
+> were checked by host tests.
 
 ## What it adds
 
@@ -69,7 +72,7 @@ py source-changes\bootloader_probe.py COM3
 the cable. The long number is a checksum, and the tool refuses a file that doesn't match it.
 
 ```
-py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e76b5a605732f523
+py source-changes\flash_bf.py UV-5RM_Custom_Firmware.BF COM3 e76b5a605732f523 5RHNRFB-YP07
 ```
 
 **4. Install the logo and apps.** Wait for the radio to restart to its main screen. This reads
@@ -205,6 +208,65 @@ You're responsible for what you transmit.
   receive-only. Rules also vary by country.
 - **Power:** output hasn't been measured, and the radio's actual power may differ from its label.
 
+## Ranges, sounds, backup, and the programmer
+
+The radio keeps up to eight frequency ranges in external flash, not in a table compiled into the firmware. Each range, and each programmed channel, is receive only, transmit only, or both. A range from 430.000 MHz to 439.999999 MHz set to receive only can be listened to, and the transmit path will not key it. Receive-only channels set the same gate. The check is in `Radio::enter_tx`, which is the call that actually starts the transmitter, including when an add-on app keys the radio.
+
+When the range block is not enforced, the radio keeps its existing lock (the `F-LOCK` setting). There is no amateur license-class picker in this change.
+
+A PIN can be stored with the ranges. The radio will not replace the block unless the programmer presents that PIN. A read wipes the digits and only says that a PIN is set. There is no keypad editor for the ranges; that is what keeps them from being changed on the radio itself.
+
+Key-beep choice (standard, high, low, double, or silent) is applied. The splash picture is still the boot logo the programmer writes. The boot melody and the roger beep are still the ones already stored in the radio's settings.
+
+Theme, font, and the boot-chirp preset id are written into the same block. The `user_style` Cargo feature that would paint them does not fit: linking it overflows the 60 KB application by about 2 KB, so it is off. The bytes stay valid for a later build that has room.
+
+To make the transmit gate fit, two existing visuals were removed: the CRT snow on the boot logo, and the dimmed logo behind menus. Menus are flat black. Transmit-only does not mute the receiver in this image; receive-only and receive-only ranges do block transmit.
+
+Flash, application region of 61440 bytes, release build, sections that occupy flash (vector, text, read-only data, and the initialised data copy):
+
+| Build | Bytes used | Bytes free |
+|---|---:|---:|
+| Before this change | 61208 | 232 |
+| This change (`user_policy` and `cal_restore`) | 61424 | 16 |
+
+`cargo build --release` from `firmware-source` is the build that was measured. It was not run on a radio.
+
+### Programmer
+
+`programmer/index.html` is the page for channels (including receive/transmit mode), the eight ranges, the PIN, the key beep, and a 160×128 splash preview. Open it in Chrome or Edge. The same files work offline:
+
+```
+python3 programmer/serve.py
+```
+
+That serves the folder on `127.0.0.1` and opens the browser. The cable still needs Chrome or Edge, because both the page and the desktop launcher use Web Serial. `programmer/codec.py` is the same record layout for scripts and tests.
+
+The older `UV-5RM_Channels.html` page is still the one that edits band membership. It leaves the new mode byte alone when it round-trips a channel.
+
+### Backup and restore
+
+What the hardware allows:
+
+| What | Before flashing | After the custom firmware | Write it back |
+|---|---|---|---|
+| MCU application | Not readable. The known bootloader has handshake, erase/write, and end, and no read | Still not readable | Only from a `.BF` file you already have |
+| Channels and settings on a stock radio | `backup_full.py stock` | `backup_full.py custom` | The channel page, or the new programmer for the channels it lists |
+| Calibration sector `0xF000` | Tried by the stock backup. Some radios do not answer that address | Read and, with a matching model byte, written back by `restore_cal.py` | Custom firmware only |
+| User ranges | Not present yet | Included in the custom backup | The programmer |
+
+```
+py source-changes\backup_full.py stock COM3 my-backup
+py source-changes\backup_full.py custom COM3 my-backup
+py source-changes\restore_cal.py COM3 my-backup
+py source-changes\restore_stock.py vendor.BF COM3 SHA256_PREFIX
+```
+
+`restore_stock.py` refuses a file that does not contain `5RHNRFB-YP07` after the update cipher is undone. A custom image is not a stock restore. `flash_bf.py` also refuses any boot-screen text other than `5RHNRFB-YP07`, and it refuses an application whose decrypted image is not for this memory map. A new build of this tree carries `HW:5RHNRFB-YP07` so the file can be told apart from an unrelated update.
+
+### CHIRP
+
+Putting the stock `PROGRAMBFNORMALU` clone back into this firmware was not done. It is a second protocol, and the application region has 16 bytes free after the range gate. A CHIRP driver that speaks the custom framing (`PROGRAMBF-5RH`, command bytes `R`/`W`, 32-byte channel records, mode in byte 19) would not need more firmware. It is not in this change. Until that driver exists, use the programmer pages. The old page can still save the channel list it already understands.
+
 ## Building from source
 
 `firmware-source` is the complete source of the provided firmware and apps; the firmware and `TEXT`
@@ -215,6 +277,17 @@ were confirmed to rebuild byte for byte. It needs [Rust](https://rustup.rs) and 
 cargo build --release --manifest-path firmware-source/Cargo.toml --config firmware-source/.cargo/config.toml --target-dir C:/t/fw
 py source-changes/elf2bin.py C:/t/fw/thumbv7em-none-eabi/release/bf5rh-fw fw.bin
 ```
+
+Host checks, with no radio:
+
+```
+python3 programmer/test_codec.py
+node programmer/test_codec.js
+python3 "UV-5RM Custom Firmware/source-changes/test_bf_image.py"
+cargo test -p uv5rm-policy --manifest-path "UV-5RM Custom Firmware/firmware-source/Cargo.toml" --target x86_64-unknown-linux-gnu
+```
+
+The firmware Cargo config selects the thumb target, so the policy tests need `--target` set to the host. `user_style` is off because it does not fit. Building with `--features user_style` is the switch for colours, fonts, and splash text once something else has been removed to make room.
 
 To fit the new features, the firmware turns seven app calls that none of the included apps use into
 stubs: RF gain read and adjust, mic level, monitor, tone off, and the satellite apps' clock. They're

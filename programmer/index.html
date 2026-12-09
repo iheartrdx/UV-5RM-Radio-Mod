@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UV-5RM programmer</title>
+<style>
+:root { color-scheme: dark; --bg:#0c0c0c; --panel:#161616; --ink:#f4f1ea; --muted:#a3988c; --line:#3a332c; --accent:#c4552a; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+header, main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+button, input, select { font: inherit; color: inherit; background: #221c18; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+button { cursor: pointer; }
+button.primary { background: var(--accent); border-color: #e07040; color: white; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 12px 0; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+#log { white-space: pre-wrap; color: var(--muted); min-height: 1.4em; }
+canvas { background: #000; border: 1px solid var(--line); }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>UV-5RM programmer</h1>
+  <span id="log">Open this page in Chrome or Edge. The radio stays on its main screen.</span>
+</header>
+<main>
+  <div class="panel row">
+    <button id="connect" class="primary">Connect</button>
+    <button id="read">Read radio</button>
+    <button id="write" class="primary">Write to radio</button>
+    <button id="save">Save file</button>
+    <label>Open file <input id="file" type="file" accept="application/json,.json"></label>
+  </div>
+
+  <div class="panel">
+    <h2>Channels</h2>
+    <p id="chNote" style="color:var(--muted);margin:0 0 8px">Receive only means the radio can listen on that channel and the transmit path will refuse to key it. This page writes the channels it lists as simplex on the same frequency. Repeater offsets and band membership stay on the older channel page, which leaves this mode byte in place.</p>
+    <div class="row">
+      <button id="addCh">Add channel</button>
+    </div>
+    <table>
+      <thead><tr><th>#</th><th>Name</th><th>MHz</th><th>Air</th><th></th></tr></thead>
+      <tbody id="channels"></tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Frequency ranges</h2>
+    <p style="color:var(--muted);margin:0 0 8px">These replace the radio's transmit lock when "Enforce" is ticked. A range just below 440 MHz set to receive only can be listened to, and the transmitter will not key there. Leave enforce off to keep the radio's existing lock.</p>
+    <label class="row" style="flex-direction:row;align-items:center;color:var(--ink)"><input id="enforce" type="checkbox"> Enforce these ranges</label>
+    <div id="ranges"></div>
+    <button id="addRange">Add range</button>
+    <div class="row" style="margin-top:8px">
+      <label>Current PIN <input id="pinNow" inputmode="numeric" maxlength="4" placeholder="blank if none"></label>
+      <label>New PIN <input id="pinNew" inputmode="numeric" maxlength="4" placeholder="blank to clear"></label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Look and sound</h2>
+    <div class="row">
+      <label>Key beep
+        <select id="beep">
+          <option value="0">Standard</option>
+          <option value="1">High short</option>
+          <option value="2">Low</option>
+          <option value="3">Double</option>
+          <option value="4">Silent</option>
+        </select>
+      </label>
+      <label>Theme stored for a later firmware
+        <select id="theme">
+          <option value="0">Built-in</option>
+          <option value="1">Amber</option>
+          <option value="2">Green</option>
+          <option value="3">Blue</option>
+          <option value="4">Custom</option>
+        </select>
+      </label>
+      <label>Font stored for a later firmware
+        <select id="font">
+          <option value="0">Normal</option>
+          <option value="1">Compact</option>
+          <option value="2">Heavy titles</option>
+        </select>
+      </label>
+      <label>Boot chirp id
+        <select id="chirp">
+          <option value="0">Saved melody</option>
+          <option value="1">Short rising</option>
+          <option value="2">Two note</option>
+          <option value="3">Silent</option>
+        </select>
+      </label>
+      <label>Splash text <input id="splashText" maxlength="16"></label>
+    </div>
+    <p style="color:var(--muted)">This firmware applies the key beep. Theme, font, and the chirp id are written into the radio and kept. The splash picture uses the existing logo area. Boot text line 1 and the boot melody stay in the radio's settings and are not overwritten here.</p>
+    <div class="row">
+      <label>Splash picture <input id="splashFile" type="file" accept="image/*"></label>
+      <canvas id="preview" width="160" height="128"></canvas>
+    </div>
+  </div>
+</main>
+<script src="codec.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const log = t => { $("log").textContent = t; };
+const P = Uv5Policy;
+let port, channels = [], ranges = [], splashRgb = null, pinRequired = false;
+
+function mhz(hz) { return (hz / 1e6).toFixed(6).replace(/0+$/, "").replace(/\.$/, ""); }
+function hzOf(text) { const v = Math.round(parseFloat(text) * 1e6); return Number.isFinite(v) ? v : 0; }
+
+function render() {
+  const tb = $("channels");
+  tb.textContent = "";
+  channels.forEach((c, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${c.num}</td><td></td><td></td><td></td><td></td>`;
+    const name = document.createElement("input"); name.value = c.name; name.maxLength = 12; name.onchange = () => c.name = name.value;
+    const freq = document.createElement("input"); freq.value = c.freq; freq.onchange = () => c.freq = freq.value;
+    const mode = document.createElement("select");
+    [["0", "Both"], ["1", "RX only"], ["2", "TX only"]].forEach(([v, t]) => {
+      const o = document.createElement("option"); o.value = v; o.textContent = t; mode.append(o);
+    });
+    mode.value = String(c.air || 0); mode.onchange = () => c.air = Number(mode.value);
+    const del = document.createElement("button"); del.textContent = "Delete"; del.onclick = () => { channels.splice(i, 1); render(); };
+    tr.children[1].append(name); tr.children[2].append(freq); tr.children[3].append(mode); tr.children[4].append(del);
+    tb.append(tr);
+  });
+  const host = $("ranges");
+  host.textContent = "";
+  ranges.forEach((r, i) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.style.margin = "6px 0";
+    const name = document.createElement("input"); name.value = r.name || ""; name.maxLength = 7; name.placeholder = "name"; name.onchange = () => r.name = name.value;
+    const lo = document.createElement("input"); lo.value = mhz(r.lowHz); lo.onchange = () => r.lowHz = hzOf(lo.value);
+    const hi = document.createElement("input"); hi.value = mhz(r.highHz); hi.onchange = () => r.highHz = hzOf(hi.value);
+    const mode = document.createElement("select");
+    [["0", "Both"], ["1", "RX only"], ["2", "TX only"]].forEach(([v, t]) => {
+      const o = document.createElement("option"); o.value = v; o.textContent = t; mode.append(o);
+    });
+    mode.value = String(r.mode || 0); mode.onchange = () => r.mode = Number(mode.value);
+    const del = document.createElement("button"); del.textContent = "Delete"; del.onclick = () => { ranges.splice(i, 1); render(); };
+    row.append(name, lo, hi, mode, del);
+    host.append(row);
+  });
+}
+
+function policyFromForm() {
+  const pinText = $("pinNew").value.trim();
+  const pin = pinText === "" ? P.PIN_NONE : Number(pinText);
+  return {
+    enforced: $("enforce").checked,
+    pin: Number.isInteger(pin) && pin >= 0 && pin <= 9999 || pin === P.PIN_NONE ? pin : P.PIN_NONE,
+    theme: Number($("theme").value),
+    font: Number($("font").value),
+    keyBeep: Number($("beep").value),
+    bootChirp: Number($("chirp").value),
+    splashMode: splashRgb ? 2 : 0,
+    fg: 0xffff, bg: 0, accent: 0,
+    splashText: $("splashText").value,
+    ranges,
+  };
+}
+
+function applyPolicy(p) {
+  if (!p) return;
+  $("enforce").checked = !!p.enforced;
+  $("theme").value = String(p.theme || 0);
+  $("font").value = String(p.font || 0);
+  $("beep").value = String(p.keyBeep || 0);
+  $("chirp").value = String(p.bootChirp || 0);
+  $("splashText").value = p.splashText || "";
+  pinRequired = !!p.pinRequired;
+  ranges = p.ranges || [];
+  render();
+}
+
+$("addCh").onclick = () => {
+  const num = channels.reduce((m, c) => Math.max(m, c.num), 0) + 1;
+  channels.push({ num, name: "", freq: "146.520", air: 0 });
+  render();
+};
+$("addRange").onclick = () => {
+  if (ranges.length >= 8) { log("The radio holds 8 ranges."); return; }
+  ranges.push({ name: "SUB440", lowHz: 430000000, highHz: 439999999, mode: 1 });
+  render();
+};
+
+function bcd(v10) {
+  const s = String(v10).padStart(8, "0");
+  return [s.slice(6, 8), s.slice(4, 6), s.slice(2, 4), s.slice(0, 2)].map(p => parseInt(p, 16));
+}
+function fromBcd(b, o) {
+  let v = 0;
+  for (let i = 3; i >= 0; i--) v = v * 100 + ((b[o + i] >> 4) * 10 + (b[o + i] & 15));
+  return v;
+}
+function encodeChannel(c) {
+  const b = new Uint8Array(32).fill(0xff);
+  const rx = Math.round(parseFloat(c.freq) * 1e5);
+  b.set(bcd(rx), 0);
+  b.set(bcd(rx), 4);
+  b[14] = 2;
+  b[15] = 0x04;
+  P.setChannelMode(b, c.air || 0);
+  const name = (c.name || "").slice(0, 12);
+  for (let i = 0; i < name.length; i++) b[20 + i] = name.charCodeAt(i);
+  return b;
+}
+function decodeChannel(raw, num) {
+  if (raw.every(x => x === 0xff)) return null;
+  const rx = fromBcd(raw, 0);
+  let name = "";
+  for (let i = 20; i < 32 && raw[i] && raw[i] !== 0xff; i++) name += String.fromCharCode(raw[i]);
+  return { num, name, freq: (rx / 1e5).toFixed(6), air: P.channelMode(raw) };
+}
+
+const HEADER = 0xa6;
+function crc16(data) { return P.crc16(data); }
+function frame(cmd, addr, data = new Uint8Array()) {
+  const body = new Uint8Array(5 + data.length);
+  body[0] = cmd; body[1] = addr >> 8; body[2] = addr & 255; body[3] = data.length >> 8; body[4] = data.length & 255;
+  body.set(data, 5);
+  const crc = crc16(body);
+  const out = new Uint8Array(1 + body.length + 2);
+  out[0] = HEADER; out.set(body, 1); out[out.length - 2] = crc >> 8; out[out.length - 1] = crc & 255;
+  return out;
+}
+
+async function withPort(fn) {
+  if (!port) throw new Error("Connect first.");
+  if (!port.readable) await port.open({ baudRate: 115200 });
+  const writer = port.writable.getWriter();
+  const reader = port.readable.getReader();
+  try { return await fn(writer, reader); }
+  finally { writer.releaseLock(); reader.releaseLock(); }
+}
+async function readExact(reader, n, deadline) {
+  const out = new Uint8Array(n);
+  let got = 0;
+  while (got < n) {
+    if (performance.now() > deadline) throw new Error("The radio stopped answering.");
+    const { value, done } = await reader.read();
+    if (done || !value) throw new Error("The cable closed.");
+    out.set(value.subarray(0, n - got), got);
+    got += Math.min(value.length, n - got);
+  }
+  return out;
+}
+async function exchange(writer, reader, cmd, addr, data) {
+  await writer.write(frame(cmd, addr, data));
+  const deadline = performance.now() + 4000;
+  let b = new Uint8Array();
+  while (b[0] !== HEADER) {
+    const one = await readExact(reader, 1, deadline);
+    b = one;
+  }
+  const head = await readExact(reader, 5, deadline);
+  const len = (head[3] << 8) | head[4];
+  const payload = len ? await readExact(reader, len, deadline) : new Uint8Array();
+  const crcBytes = await readExact(reader, 2, deadline);
+  const body = new Uint8Array(5 + payload.length);
+  body.set(head); body.set(payload, 5);
+  const expect = crc16(body);
+  const got = (crcBytes[0] << 8) | crcBytes[1];
+  if (expect !== got) throw new Error("Bad checksum from the radio.");
+  if (head[0] === 0xee) {
+    const code = payload[0];
+    throw new Error(code === 4 ? "The radio refused the PIN." : `The radio refused the command (${code}).`);
+  }
+  return payload;
+}
+
+async function connect() {
+  if (!("serial" in navigator)) { log("This browser has no Web Serial. Use Chrome or Edge."); return; }
+  port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 115200 });
+  await withPort(async (writer, reader) => {
+    await writer.write(new TextEncoder().encode("PROGRAMBF-5RH"));
+    const ack = await readExact(reader, 1, performance.now() + 2000);
+    if (ack[0] !== 0x06) throw new Error("The radio did not answer. Leave it on the main screen.");
+  });
+  log("Connected.");
+}
+
+async function readRadio() {
+  log("Reading…");
+  await withPort(async (writer, reader) => {
+    const next = [];
+    for (let n = 0; n < 128; n++) {
+      const raw = await exchange(writer, reader, 0x52, n * 32);
+      const ch = decodeChannel(raw, n + 1);
+      if (ch) next.push(ch);
+    }
+    channels = next;
+    const rec = await exchange(writer, reader, 0x52, P.WIRE_ADDR);
+    applyPolicy(P.decode(rec));
+    render();
+    log(`Read ${channels.length} channels in the first 128 slots, plus the range block.`);
+  });
+}
+
+async function writeRadio() {
+  const presented = $("pinNow").value.trim() === "" ? 0 : Number($("pinNow").value);
+  if (pinRequired && $("pinNow").value.trim() === "") { log("This radio has a PIN. Type it in Current PIN."); return; }
+  const record = P.encode(policyFromForm());
+  const body = new Uint8Array(P.WRITE_LEN);
+  body[0] = presented & 255; body[1] = (presented >> 8) & 255;
+  body.set(record, 2);
+  log("Writing…");
+  await withPort(async (writer, reader) => {
+    for (const c of channels) {
+      if (c.num < 1 || c.num > 999) throw new Error("Channel numbers are 1 to 999.");
+      await exchange(writer, reader, 0x57, (c.num - 1) * 32, encodeChannel(c));
+    }
+    await exchange(writer, reader, 0x57, P.WIRE_ADDR, body);
+    if (splashRgb) {
+      for (let off = 0; off < splashRgb.length; off += 512) {
+        await exchange(writer, reader, 0x6c, off, splashRgb.subarray(off, off + 512));
+      }
+    }
+    await exchange(writer, reader, 0x45, 0);
+  });
+  log("Written. The radio restarts. Receive-only channels and enforced ranges are checked in the transmit path.");
+}
+
+$("connect").onclick = () => connect().catch(e => log(e.message));
+$("read").onclick = () => readRadio().catch(e => log(e.message));
+$("write").onclick = () => writeRadio().catch(e => log(e.message));
+$("save").onclick = () => {
+  const blob = new Blob([JSON.stringify({ channels, policy: policyFromForm() }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "uv5rm-program.json"; a.click();
+};
+$("file").onchange = async () => {
+  const text = await $("file").files[0].text();
+  const data = JSON.parse(text);
+  channels = data.channels || [];
+  applyPolicy(data.policy);
+  render();
+  log("Opened the file. Nothing has been written to the radio.");
+};
+
+$("splashFile").onchange = () => {
+  const file = $("splashFile").files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    const canvas = $("preview");
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, 160, 128);
+    ctx.drawImage(img, 0, 0, 160, 128);
+    const px = ctx.getImageData(0, 0, 160, 128).data;
+    splashRgb = new Uint8Array(160 * 128 * 2);
+    for (let i = 0, p = 0; i < px.length; i += 4, p += 2) {
+      const v = ((px[i] >> 3) << 11) | ((px[i + 1] >> 2) << 5) | (px[i + 2] >> 3);
+      splashRgb[p] = v & 255; splashRgb[p + 1] = v >> 8;
+    }
+    log("Splash preview is 160 by 128. It is written with the rest when you click Write.");
+  };
+  img.src = URL.createObjectURL(file);
+};
+
+if (!("serial" in navigator)) log("This browser has no Web Serial. Use Chrome or Edge, including from the offline desktop launcher.");
+render();
+</script>
+</body>
+</html>

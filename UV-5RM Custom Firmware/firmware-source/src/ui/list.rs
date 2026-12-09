@@ -4,13 +4,26 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 
-use super::backdrop::draw_backdrop;
-use super::{TextBuf, SCREEN_H, SCREEN_W};
+use super::{clear_strip, TextBuf, SCREEN_H, SCREEN_W};
 
 const BG: Rgb565 = Rgb565::BLACK;
 const FG: Rgb565 = Rgb565::WHITE;
-const TITLE_BG: Rgb565 = Rgb565::new(11, 0, 0);
-const SELECT_BG: Rgb565 = Rgb565::new(16, 0, 0);
+
+fn title_bg() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if super::style::themed() {
+        return super::style::accent();
+    }
+    Rgb565::new(11, 0, 0)
+}
+
+fn select_bg() -> Rgb565 {
+    #[cfg(feature = "user_style")]
+    if super::style::themed() {
+        return super::style::accent();
+    }
+    Rgb565::new(16, 0, 0)
+}
 
 const ROW_HEIGHT: i32 = FONT_6X10.character_size.height as i32 + 4;
 const TITLE_HEIGHT: i32 = ROW_HEIGHT;
@@ -25,8 +38,6 @@ const VALUE_MAX: usize = 18;
 
 pub(crate) trait ListSource {
     fn row_count(&mut self) -> usize;
-    /// Raw flash read, for the menu backdrop.
-    fn read_flash(&mut self, addr: u32, buf: &mut [u8]);
     fn label(&mut self, index: usize, w: &mut dyn core::fmt::Write);
     fn value(&mut self, _index: usize, _w: &mut dyn core::fmt::Write) -> bool {
         false
@@ -205,12 +216,7 @@ fn draw_full<D>(
         draw_row(lcd, source, top + slot, selected, show_arrows, total, slot);
     }
     let bottom = LIST_TOP + VISIBLE_ROWS as i32 * ROW_HEIGHT;
-    draw_backdrop(
-        lcd,
-        &mut |addr, buf| source.read_flash(addr, buf),
-        bottom,
-        SCREEN_H - bottom,
-    );
+    clear_strip(lcd, bottom, SCREEN_H - bottom);
 }
 
 fn draw_title<D>(lcd: &mut D, title: &str)
@@ -221,7 +227,7 @@ where
         Point::new(0, 0),
         Size::new(SCREEN_W as u32, TITLE_HEIGHT as u32),
     )
-    .into_styled(PrimitiveStyle::with_fill(TITLE_BG))
+    .into_styled(PrimitiveStyle::with_fill(title_bg()))
     .draw(lcd)
     .ok();
     draw_centered(lcd, title, FONT_6X10.baseline as i32 + 2);
@@ -241,12 +247,7 @@ fn draw_row<D>(
     let row_top = LIST_TOP + slot as i32 * ROW_HEIGHT;
     let is_selected = index < total && index == selected;
     if !is_selected {
-        draw_backdrop(
-            lcd,
-            &mut |addr, buf| source.read_flash(addr, buf),
-            row_top,
-            ROW_HEIGHT,
-        );
+        clear_strip(lcd, row_top, ROW_HEIGHT);
     }
 
     if index >= total {
@@ -258,7 +259,7 @@ fn draw_row<D>(
             Point::new(0, row_top),
             Size::new(SCREEN_W as u32, ROW_HEIGHT as u32),
         )
-        .into_styled(PrimitiveStyle::with_fill(SELECT_BG))
+        .into_styled(PrimitiveStyle::with_fill(select_bg()))
         .draw(lcd)
         .ok();
     }
